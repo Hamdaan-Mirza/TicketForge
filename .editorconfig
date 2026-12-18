@@ -1,0 +1,69 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml,props,csproj,slnx,xml}]
+indent_size = 2
+
+[*.{js,ts,mjs,css}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_sort_system_directives_first = true
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_prefer_braces = when_multiline:suggestion
+dotnet_style_readonly_field = true:warning
+
+# Naming: private fields are _camelCase
+dotnet_naming_rule.private_fields_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel
+dotnet_naming_rule.private_fields_underscore.severity = warning
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibility_modifiers = private
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+dotnet_naming_style.underscore_camel.required_prefix = _
+
+# Analyzer tuning
+dotnet_diagnostic.CA1515.severity = none   # public types in app assemblies are fine (tests reference them)
+dotnet_diagnostic.CA1848.severity = suggestion # LoggerMessage delegates: used where hot, not mandated everywhere
+dotnet_diagnostic.CA1062.severity = none   # nullable reference types already cover this
+dotnet_diagnostic.CA2007.severity = none   # no ConfigureAwait in ASP.NET Core apps
+dotnet_diagnostic.CA1716.severity = none   # 'Event' is the domain term
+dotnet_diagnostic.CA1724.severity = none
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1000.severity = none   # Result<T>.Success/Failure factories are intentional
+dotnet_diagnostic.CA1859.severity = none   # concrete-type micro-optimisation; abstractions are preferred here
+dotnet_diagnostic.IDE0005.severity = warning # remove unnecessary usings
+
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none   # underscores in test names
+dotnet_diagnostic.CA2000.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA1307.severity = none
+dotnet_diagnostic.CA1310.severity = none
+dotnet_diagnostic.CA1305.severity = none
+dotnet_diagnostic.CA1849.severity = none
+dotnet_diagnostic.CA2234.severity = none
+dotnet_diagnostic.CA1001.severity = none
+dotnet_diagnostic.CA1063.severity = none
+dotnet_diagnostic.CA1816.severity = none
+dotnet_diagnostic.CA1812.severity = none
+dotnet_diagnostic.CA1852.severity = none
+dotnet_diagnostic.CA1515.severity = none
+
+# EF Core migrations are generated code
+[src/TicketForge.Infrastructure/Persistence/Migrations/*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none

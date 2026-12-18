@@ -1,0 +1,11 @@
+<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>
+                <h1 tabindex="-1">Access denied</h1>
+                <p>You do not have permission to view this page. <a href="account/login">Sign in with a different account</a>.</p>
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        @* Focus after navigation is handled by wwwroot/js/navigation-focus.js (see the comment there). *@
+    </Found>
+</Router>

@@ -1,0 +1,99 @@
+@page "/account/login"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.Extensions.Options
+@using TicketForge.Infrastructure.Identity
+@using TicketForge.Infrastructure.Seeding
+@inject SignInManager<AppUser> SignInManager
+@inject NavigationManager Navigation
+@inject IOptions<SeedOptions> Seed
+
+<PageTitle>Sign in · TicketForge</PageTitle>
+
+<div class="narrow">
+    <h1 tabindex="-1">Sign in</h1>
+
+    <EditForm Model="Input" method="post" OnValidSubmit="SignInAsync" FormName="login" novalidate>
+        <DataAnnotationsValidator />
+        <ErrorSummary AdditionalErrors="_errors" />
+
+        <div class="field">
+            <label for="email">Email address</label>
+            <InputText id="email" type="email" autocomplete="username" spellcheck="false"
+                       @bind-Value="Input.Email" aria-describedby="email-error" aria-required="true" />
+            <div id="email-error" class="field-error"><ValidationMessage For="() => Input.Email" /></div>
+        </div>
+
+        <div class="field">
+            <label for="password">Password</label>
+            <InputText id="password" type="password" autocomplete="current-password"
+                       @bind-Value="Input.Password" aria-describedby="password-error" aria-required="true" />
+            <div id="password-error" class="field-error"><ValidationMessage For="() => Input.Password" /></div>
+        </div>
+
+        <div class="field field--checkbox">
+            <InputCheckbox id="remember" @bind-Value="Input.RememberMe" />
+            <label for="remember">Keep me signed in on this device</label>
+        </div>
+
+        <button type="submit" class="button">Sign in</button>
+    </EditForm>
+
+    <p>New to TicketForge? <a href="@RegisterHref">Create an account</a>.</p>
+
+    @if (Seed.Value.Enabled && !string.IsNullOrEmpty(Seed.Value.DemoUserEmail))
+    {
+        <aside class="notice" aria-labelledby="demo-accounts-heading">
+            <h2 id="demo-accounts-heading" class="h-small">Demo accounts</h2>
+            <ul>
+                <li>Customer: <code>@Seed.Value.DemoUserEmail</code> / <code>@Seed.Value.DemoUserPassword</code></li>
+                @if (!string.IsNullOrEmpty(Seed.Value.AdminEmail))
+                {
+                    <li>Admin: <code>@Seed.Value.AdminEmail</code> / <code>@Seed.Value.AdminPassword</code></li>
+                }
+            </ul>
+        </aside>
+    }
+</div>
+
+@code {
+    private readonly List<string> _errors = [];
+
+    [SupplyParameterFromForm] private LoginInput Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string RegisterHref => string.IsNullOrEmpty(ReturnUrl)
+        ? "account/register"
+        : $"account/register?returnUrl={Uri.EscapeDataString(SafeReturnUrl.Normalise(ReturnUrl))}";
+
+    protected override void OnInitialized() => Input ??= new LoginInput();
+
+    private async Task SignInAsync()
+    {
+        var result = await SignInManager.PasswordSignInAsync(
+            Input.Email.Trim(), Input.Password, Input.RememberMe, lockoutOnFailure: true);
+
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo(SafeReturnUrl.Normalise(ReturnUrl), forceLoad: true);
+            return;
+        }
+
+        _errors.Add(result.IsLockedOut
+            ? "Too many failed attempts. Your account is locked for 5 minutes."
+            : "Invalid email or password.");
+    }
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Enter your email address.")]
+        [EmailAddress(ErrorMessage = "Enter an email address in the correct format, like name@example.com.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter your password.")]
+        public string Password { get; set; } = string.Empty;
+
+        public bool RememberMe { get; set; }
+    }
+}

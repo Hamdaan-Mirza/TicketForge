@@ -1,0 +1,139 @@
+@page "/"
+@using TicketForge.Application.Events
+@inject EventCatalogService Catalog
+@inject DisplayTime Time
+
+<PageTitle>Upcoming events · TicketForge</PageTitle>
+
+<h1 tabindex="-1">Upcoming events</h1>
+
+<form method="get" action="" class="search-form" role="search" aria-label="Search events">
+    <div class="field">
+        <label for="search">Search by event or venue</label>
+        <div class="search-row">
+            <input id="search" name="search" type="search" value="@Search" maxlength="@EventCatalogService.MaxSearchLength" autocomplete="off" />
+            <button type="submit" class="button">Search</button>
+            @if (!string.IsNullOrWhiteSpace(Search))
+            {
+                <a href="" class="button button--secondary">Clear search</a>
+            }
+        </div>
+    </div>
+</form>
+
+@if (_error is not null)
+{
+    <div class="notice notice--error" role="alert">
+        <p>@_error</p>
+    </div>
+}
+else if (_page is not null)
+{
+    <p class="result-count" role="status">
+        @ResultSummary
+    </p>
+
+    @if (_page.Items.Count > 0)
+    {
+        <ul class="event-list">
+            @foreach (var evt in _page.Items)
+            {
+                <li class="event-card">
+                    <h2 class="event-card__title"><a href="@($"events/{evt.Id}")">@evt.Name</a></h2>
+                    <dl class="event-card__facts">
+                        <div>
+                            <dt>When</dt>
+                            <dd><time datetime="@DisplayTime.Iso(evt.StartsAtUtc)">@Time.Format(evt.StartsAtUtc)</time></dd>
+                        </div>
+                        <div>
+                            <dt>Where</dt>
+                            <dd>@evt.Venue</dd>
+                        </div>
+                        <div>
+                            <dt>Price</dt>
+                            <dd>@PriceRange(evt)</dd>
+                        </div>
+                        <div>
+                            <dt>Availability</dt>
+                            <dd>
+                                @if (evt.AvailableSeats == 0)
+                                {
+                                    <span class="badge badge--soldout">Sold out</span>
+                                }
+                                else
+                                {
+                                    <span>@evt.AvailableSeats of @evt.TotalSeats seats available</span>
+                                }
+                            </dd>
+                        </div>
+                    </dl>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (_page.TotalPages > 1)
+    {
+        <nav aria-label="Pagination" class="pagination">
+            @if (_page.HasPreviousPage)
+            {
+                <a href="@PageHref(_page.Page - 1)" rel="prev">Previous page</a>
+            }
+            <span>Page @_page.Page of @_page.TotalPages</span>
+            @if (_page.HasNextPage)
+            {
+                <a href="@PageHref(_page.Page + 1)" rel="next">Next page</a>
+            }
+        </nav>
+    }
+}
+
+@code {
+    private const int PageSize = 10;
+
+    private PagedResult<EventSummaryDto>? _page;
+    private string? _error;
+
+    [SupplyParameterFromQuery] public string? Search { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Catalog.ListUpcomingAsync(Search, PageNumber ?? 1, PageSize);
+        if (result.IsSuccess)
+        {
+            _page = result.Value;
+        }
+        else
+        {
+            _error = result.Error!.Message;
+        }
+    }
+
+    private string ResultSummary
+    {
+        get
+        {
+            var count = _page!.TotalCount;
+            var noun = count == 1 ? "event" : "events";
+            if (string.IsNullOrWhiteSpace(Search))
+            {
+                return count == 0 ? "There are no upcoming events right now. Check back soon." : $"{count} upcoming {noun}.";
+            }
+
+            return count == 0
+                ? $"No events match \u201c{Search.Trim()}\u201d."
+                : $"{count} {noun} match \u201c{Search.Trim()}\u201d.";
+        }
+    }
+
+    private static string PriceRange(EventSummaryDto evt) =>
+        evt.FromPrice == evt.ToPrice ? evt.FromPrice.ToString() : $"{evt.FromPrice} to {evt.ToPrice}";
+
+    private string PageHref(int page)
+    {
+        var query = string.IsNullOrWhiteSpace(Search) ? string.Empty : $"search={Uri.EscapeDataString(Search)}&";
+        return $"?{query}page={page}";
+    }
+}

@@ -1,0 +1,56 @@
+@page "/events/{EventId:guid}"
+@using TicketForge.Application.Events
+@inject EventCatalogService Catalog
+@inject DisplayTime Time
+@inject NavigationManager Navigation
+
+@if (_event is not null)
+{
+    <PageTitle>@_event.Name · TicketForge</PageTitle>
+
+    <nav aria-label="Breadcrumb" class="breadcrumb">
+        <ol>
+            <li><a href="">Events</a></li>
+            <li><a href="@($"events/{_event.Id}")" aria-current="page">@_event.Name</a></li>
+        </ol>
+    </nav>
+
+    <h1 tabindex="-1">@_event.Name</h1>
+
+    <dl class="event-facts">
+        <div>
+            <dt>When</dt>
+            <dd><time datetime="@DisplayTime.Iso(_event.StartsAtUtc)">@Time.Format(_event.StartsAtUtc)</time></dd>
+        </div>
+        <div>
+            <dt>Where</dt>
+            <dd>@_event.Venue</dd>
+        </div>
+    </dl>
+
+    @if (!string.IsNullOrWhiteSpace(_event.Description))
+    {
+        <p class="lead">@_event.Description</p>
+    }
+
+    <SeatPicker EventId="_event.Id" @rendermode="InteractiveServer" />
+}
+
+@code {
+    private EventDetailDto? _event;
+
+    [Parameter] public Guid EventId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Catalog.GetAsync(EventId);
+        if (result.IsSuccess)
+        {
+            _event = result.Value;
+        }
+        else
+        {
+            Navigation.NotFound();
+        }
+    }
+}

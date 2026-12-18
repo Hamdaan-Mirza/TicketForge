@@ -1,0 +1,86 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+
+<a class="skip-link" href="@SkipLinkHref">Skip to main content</a>
+
+<header class="site-header">
+    <div class="container header-inner">
+        <a class="brand" href="">
+            <span aria-hidden="true" class="brand-mark">🎟</span>
+            TicketForge
+        </a>
+
+        <nav aria-label="Main">
+            <ul class="nav-list">
+                <li><NavItem Href="">Events</NavItem></li>
+                <AuthorizeView>
+                    <Authorized>
+                        <li><NavItem Href="orders" MatchPrefix="true">My orders</NavItem></li>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Roles="Admin">
+                    <Authorized>
+                        <li><NavItem Href="admin/events/new">Create event</NavItem></li>
+                    </Authorized>
+                </AuthorizeView>
+            </ul>
+        </nav>
+
+        <div class="account">
+            <AuthorizeView>
+                <Authorized>
+                    <span class="signed-in-as">Signed in as <strong>@DisplayName(context.User)</strong></span>
+                    <form method="post" action="account/logout" class="inline-form">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="returnUrl" value="/" />
+                        <button type="submit" class="button button--header">Sign out</button>
+                    </form>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="@LoginHref">Sign in</a>
+                    <a href="account/register" class="button button--header">Register</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </div>
+</header>
+
+<main id="main-content" tabindex="-1" class="container site-main">
+    @Body
+</main>
+
+<footer class="site-footer">
+    <div class="container">
+        <p>TicketForge is a portfolio project. This is a demo: no payments are taken.</p>
+        <p>All times are shown in South African Standard Time (SAST).</p>
+    </div>
+</footer>
+
+<div id="blazor-error-ui" role="alert" data-nosnippet>
+    Something went wrong.
+    <a href="" class="reload">Reload the page</a>
+    <button type="button" class="dismiss" aria-label="Dismiss error message">✕</button>
+</div>
+
+@code {
+    private string CurrentPath => new Uri(Navigation.Uri).PathAndQuery;
+
+    // With <base href="/">, a bare "#main-content" would resolve to the home page, so include the path.
+    private string SkipLinkHref => $"{new Uri(Navigation.Uri).PathAndQuery}#main-content";
+
+    private string LoginHref
+    {
+        get
+        {
+            var path = CurrentPath;
+            return path.StartsWith("/account/", StringComparison.OrdinalIgnoreCase) || path == "/"
+                ? "account/login"
+                : $"account/login?returnUrl={Uri.EscapeDataString(path)}";
+        }
+    }
+
+    private static string DisplayName(ClaimsPrincipal user) =>
+        user.FindFirstValue(TicketForge.Infrastructure.Identity.AppUserClaimsPrincipalFactory.DisplayNameClaimType)
+        ?? user.Identity?.Name
+        ?? "customer";
+}

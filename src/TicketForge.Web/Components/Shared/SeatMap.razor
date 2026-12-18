@@ -1,0 +1,102 @@
+@*
+    Presentational seat map. Every seat is a native toggle button (aria-pressed) with a full text label, so
+    it works with keyboards and screen readers. Status is conveyed by text, shape and pattern, never colour alone.
+*@
+
+<div class="seat-map" role="region" aria-label="Seat map" aria-describedby="seat-map-help">
+    <p id="seat-map-help" class="seat-map__help">
+        The stage is at the front, row A. Press a seat to add it to or remove it from your selection.
+    </p>
+    <div class="stage" aria-hidden="true">Stage</div>
+    <div class="seat-map__rows">
+        @foreach (var row in Rows)
+        {
+            var labelId = $"row-label-{row.Key}";
+            <div class="seat-row" role="group" aria-labelledby="@labelId">
+                <span class="seat-row__label" id="@labelId">Row @row.Key</span>
+                <div class="seat-row__seats">
+                    @foreach (var seat in row)
+                    {
+                        var state = StateOf(seat);
+                        <button type="button"
+                                class="seat seat--@state.ToString().ToLowerInvariant()"
+                                data-seat="@seat.Label"
+                                aria-pressed="@(state == SeatVisualState.Selected ? "true" : "false")"
+                                aria-label="@AccessibleLabel(seat, state)"
+                                disabled="@(!IsInteractive(state))"
+                                @onclick="() => OnSeatToggled.InvokeAsync(seat)">
+                            <span aria-hidden="true">@seat.Number</span>
+                        </button>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+<ul class="seat-legend" aria-label="Seat key">
+    <li><span class="seat seat--available seat--legend" aria-hidden="true"></span> Available</li>
+    <li><span class="seat seat--selected seat--legend" aria-hidden="true"></span> Selected</li>
+    <li><span class="seat seat--mine seat--legend" aria-hidden="true"></span> Held for you</li>
+    <li><span class="seat seat--unavailable seat--legend" aria-hidden="true"></span> Unavailable</li>
+</ul>
+
+@code {
+    public enum SeatVisualState
+    {
+        Available,
+        Selected,
+        Mine,
+        Unavailable,
+    }
+
+    [Parameter, EditorRequired] public IReadOnlyList<SeatDto> Seats { get; set; } = [];
+
+    /// <summary>Current status per seat id (kept up to date by live updates).</summary>
+    [Parameter, EditorRequired] public IReadOnlyDictionary<Guid, SeatStatus> Statuses { get; set; } = new Dictionary<Guid, SeatStatus>();
+
+    [Parameter] public IReadOnlySet<Guid> Selected { get; set; } = new HashSet<Guid>();
+
+    /// <summary>Seats in the current user's active hold.</summary>
+    [Parameter] public IReadOnlySet<Guid> HeldByMe { get; set; } = new HashSet<Guid>();
+
+    /// <summary>When false (prerendering, or while a hold is active) seats cannot be toggled.</summary>
+    [Parameter] public bool Enabled { get; set; } = true;
+
+    [Parameter] public EventCallback<SeatDto> OnSeatToggled { get; set; }
+
+    private IEnumerable<IGrouping<string, SeatDto>> Rows => Seats
+        .OrderBy(s => s.Row, StringComparer.Ordinal)
+        .ThenBy(s => s.Number)
+        .GroupBy(s => s.Row);
+
+    public SeatVisualState StateOf(SeatDto seat)
+    {
+        if (HeldByMe.Contains(seat.Id))
+        {
+            return SeatVisualState.Mine;
+        }
+
+        var status = Statuses.TryGetValue(seat.Id, out var s) ? s : seat.Status;
+        if (status != SeatStatus.Available)
+        {
+            return SeatVisualState.Unavailable;
+        }
+
+        return Selected.Contains(seat.Id) ? SeatVisualState.Selected : SeatVisualState.Available;
+    }
+
+    private bool IsInteractive(SeatVisualState state) =>
+        Enabled && state is SeatVisualState.Available or SeatVisualState.Selected;
+
+    public static string AccessibleLabel(SeatDto seat, SeatVisualState state)
+    {
+        var status = state switch
+        {
+            SeatVisualState.Mine => ", held for you",
+            SeatVisualState.Unavailable => ", unavailable",
+            _ => string.Empty, // selection is announced through aria-pressed
+        };
+        return $"Row {seat.Row}, seat {seat.Number}, {seat.TierName}, {seat.Price}{status}";
+    }
+}

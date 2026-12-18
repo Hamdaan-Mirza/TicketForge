@@ -1,0 +1,14 @@
+{
+  "name": "ticketforge-e2e",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "playwright test",
+    "install-browser": "playwright install chromium"
+  },
+  "description": "Browser and accessibility tests for TicketForge",
+  "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "@playwright/test": "^1.66.0"
+  },
+  "private": true
+}

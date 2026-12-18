@@ -1,0 +1,60 @@
+@page "/orders"
+@attribute [Authorize]
+@using TicketForge.Application.Orders
+@inject OrderQueryService OrdersQuery
+@inject DisplayTime Time
+
+<PageTitle>My orders · TicketForge</PageTitle>
+
+<h1 tabindex="-1">My orders</h1>
+
+@if (_orders is null)
+{
+    <p>Loading…</p>
+}
+else if (_orders.Count == 0)
+{
+    <p>You have not bought any tickets yet. <a href="">Browse upcoming events</a>.</p>
+}
+else
+{
+    <div class="table-wrapper" role="region" aria-labelledby="orders-caption" tabindex="0">
+        <table class="table">
+            <caption id="orders-caption">Your orders, newest first</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Event</th>
+                    <th scope="col">Event date</th>
+                    <th scope="col">Tickets</th>
+                    <th scope="col" class="num">Total</th>
+                    <th scope="col">Ordered</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var order in _orders)
+                {
+                    <tr>
+                        <th scope="row"><a href="@($"orders/{order.Id}")">@order.EventName</a></th>
+                        <td><time datetime="@DisplayTime.Iso(order.EventStartsAtUtc)">@Time.Format(order.EventStartsAtUtc)</time></td>
+                        <td>@order.Tickets.Count</td>
+                        <td class="num">@order.Total</td>
+                        <td><time datetime="@DisplayTime.Iso(order.CreatedAtUtc)">@Time.Format(order.CreatedAtUtc)</time></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<OrderDto>? _orders;
+
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationState;
+        var userId = state.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        _orders = await OrdersQuery.ListForUserAsync(userId);
+    }
+}

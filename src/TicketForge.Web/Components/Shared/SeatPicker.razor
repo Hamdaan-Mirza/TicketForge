@@ -1,0 +1,544 @@
+@*
+    Interactive seat selection, hold and checkout. Rendered with InteractiveServer so seat availability updates
+    live (pushed by SeatUpdateBroadcaster) without polling. Every UI action uses its own DI scope.
+*@
+@implements IDisposable
+@using TicketForge.Application.Events
+@using TicketForge.Application.Orders
+@using TicketForge.Application.Reservations
+@using TicketForge.Application.Abstractions
+@using TicketForge.Domain.Reservations
+@using TicketForge.Web.Realtime
+@inject ScopedServiceRunner Services
+@inject SeatUpdateBroadcaster Updates
+@inject HoldPolicy Policy
+@inject NavigationManager Navigation
+
+<section class="seat-picker" aria-labelledby="seat-picker-heading" aria-busy="@(_busy ? "true" : "false")">
+    <h2 id="seat-picker-heading">Choose your seats</h2>
+
+    @* Live regions are always rendered so screen readers pick up changes to their content. *@
+    <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="picker-status">@_status</div>
+    <div class="alert-region" role="alert" aria-atomic="true" data-testid="picker-alert">
+        @if (_alert is not null)
+        {
+            <div class="notice notice--error"><p>@_alert</p></div>
+        }
+    </div>
+
+    @if (_event is null)
+    {
+        <p>Loading seats…</p>
+    }
+    else
+    {
+        @if (!_event.IsOnSale)
+        {
+            <p class="notice">Ticket sales for this event have closed.</p>
+        }
+
+        <div class="seat-picker__layout">
+            <div class="seat-picker__map">
+                <SeatMap Seats="_event.Seats"
+                         Statuses="_statuses"
+                         Selected="_selected"
+                         HeldByMe="HeldSeatIds"
+                         Enabled="@(RendererInfo.IsInteractive && _hold is null && _event.IsOnSale)"
+                         OnSeatToggled="ToggleSeat" />
+
+                <h3>Prices</h3>
+                <ul class="tier-list">
+                    @foreach (var tier in _event.Tiers)
+                    {
+                        <li>
+                            <strong>@tier.Name</strong>:
+                            @(tier.FirstRow == tier.LastRow ? $"row {tier.FirstRow}" : $"rows {tier.FirstRow} to {tier.LastRow}"),
+                            @tier.Price per seat
+                        </li>
+                    }
+                </ul>
+            </div>
+
+            <div class="seat-picker__panel">
+                @if (_hold is not null)
+                {
+                    <section class="panel panel--hold" aria-labelledby="hold-heading">
+                        <h3 id="hold-heading" tabindex="-1" @ref="_holdHeading">Your seats are held</h3>
+                        <HoldCountdown ExpiresAtUtc="_hold.ExpiresAtUtc" OnExpired="HandleHoldExpiredAsync" />
+
+                        <table class="table">
+                            <caption class="visually-hidden">Seats held for you</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Seat</th>
+                                    <th scope="col">Tier</th>
+                                    <th scope="col" class="num">Price</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var seat in _hold.Seats)
+                                {
+                                    <tr>
+                                        <td>@seat.Label</td>
+                                        <td>@seat.TierName</td>
+                                        <td class="num">@seat.Price</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <th scope="row" colspan="2">Total</th>
+                                    <td class="num">@_hold.Total</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+
+                        <div class="button-row">
+                            <button type="button" class="button" @onclick="CheckoutAsync">Complete purchase</button>
+                            <button type="button"
+                                    class="button button--secondary"
+                                    aria-disabled="@(_hold.ExtensionsRemaining == 0 ? "true" : "false")"
+                                    aria-describedby="extend-help"
+                                    @onclick="ExtendAsync">
+                                Extend hold
+                            </button>
+                            <button type="button" class="button button--danger" @onclick="ReleaseAsync">Release seats</button>
+                        </div>
+                        <p id="extend-help" class="hint">@ExtensionHelp</p>
+                        <p class="hint">Demo checkout: no payment details are needed and nothing is charged.</p>
+                    </section>
+                }
+                else if (_event.IsOnSale)
+                {
+                    <section class="panel" aria-labelledby="selection-heading">
+                        <h3 id="selection-heading" tabindex="-1" @ref="_selectionHeading">Your selection</h3>
+                        <p class="selection-summary" role="status" aria-live="polite" aria-atomic="true" data-testid="selection-summary">@SelectionSummary</p>
+
+                        @if (_userId is null)
+                        {
+                            <p><a class="button" href="@LoginHref">Sign in to hold seats</a></p>
+                        }
+                        else
+                        {
+                            <div class="button-row">
+                                <button type="button"
+                                        class="button"
+                                        disabled="@(!RendererInfo.IsInteractive)"
+                                        aria-disabled="@(_selected.Count == 0 ? "true" : "false")"
+                                        @onclick="HoldSelectedAsync">
+                                    Hold selected seats
+                                </button>
+                                <button type="button"
+                                        class="button button--secondary"
+                                        disabled="@(!RendererInfo.IsInteractive)"
+                                        aria-disabled="@(_selected.Count == 0 ? "true" : "false")"
+                                        @onclick="ClearSelection">
+                                    Clear selection
+                                </button>
+                            </div>
+                        }
+                        <p class="hint">
+                            You can choose up to @Policy.MaxSeatsPerHold seats. They are held for
+                            @((int)Policy.Duration.TotalMinutes) minutes while you check out.
+                        </p>
+                    </section>
+
+                    @if (_userId is not null)
+                    {
+                        <section class="panel" aria-labelledby="best-heading">
+                            <h3 id="best-heading">Or let us pick the best seats</h3>
+                            <form @onsubmit="BestAvailableAsync" class="best-available">
+                                <div class="field">
+                                    <label for="best-quantity">Number of seats</label>
+                                    <select id="best-quantity" @bind="_bestQuantity" disabled="@(!RendererInfo.IsInteractive)">
+                                        @for (var i = 1; i <= Math.Min(Policy.MaxSeatsPerHold, _event.SeatsPerRow); i++)
+                                        {
+                                            <option value="@i">@i</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="field">
+                                    <label for="best-tier">Price tier</label>
+                                    <select id="best-tier" @bind="_bestTier" disabled="@(!RendererInfo.IsInteractive)">
+                                        <option value="">Any tier</option>
+                                        @foreach (var tier in _event.Tiers)
+                                        {
+                                            <option value="@tier.Name">@tier.Name (@tier.Price)</option>
+                                        }
+                                    </select>
+                                </div>
+                                <button type="submit" class="button button--secondary" disabled="@(!RendererInfo.IsInteractive)">
+                                    Find and hold best seats
+                                </button>
+                            </form>
+                        </section>
+                    }
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private enum FocusTarget
+    {
+        None,
+        Hold,
+        Selection,
+    }
+
+    private readonly HashSet<Guid> _selected = [];
+    private EventDetailDto? _event;
+    private Dictionary<Guid, SeatStatus> _statuses = [];
+    private HoldDto? _hold;
+    private string? _userId;
+    private string? _alert;
+    private string _status = string.Empty;
+    private bool _busy;
+    private int _bestQuantity = 2;
+    private string _bestTier = string.Empty;
+    private IDisposable? _subscription;
+    private ElementReference _holdHeading;
+    private ElementReference _selectionHeading;
+    private FocusTarget _pendingFocus;
+
+    [Parameter, EditorRequired] public Guid EventId { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private IReadOnlySet<Guid> HeldSeatIds => _hold is null ? new HashSet<Guid>() : _hold.Seats.Select(s => s.Id).ToHashSet();
+
+    private string LoginHref => $"account/login?returnUrl={Uri.EscapeDataString($"/events/{EventId}")}";
+
+    private string SelectionSummary
+    {
+        get
+        {
+            if (_event is null || _selected.Count == 0)
+            {
+                return "No seats selected.";
+            }
+
+            var seats = _event.Seats.Where(s => _selected.Contains(s.Id)).OrderBy(s => s.Row, StringComparer.Ordinal).ThenBy(s => s.Number).ToList();
+            var total = Money.Sum(seats.Select(s => s.Price), _event.Currency);
+            var noun = seats.Count == 1 ? "seat" : "seats";
+            return $"{seats.Count} {noun} selected: {string.Join(", ", seats.Select(s => s.Label))}. Total {total}.";
+        }
+    }
+
+    private string ExtensionHelp => _hold!.ExtensionsRemaining switch
+    {
+        0 => "This hold cannot be extended again.",
+        1 => $"Extending restarts the clock at {(int)Policy.Duration.TotalMinutes} minutes. You can extend 1 more time.",
+        var n => $"Extending restarts the clock at {(int)Policy.Duration.TotalMinutes} minutes. You can extend {n} more times.",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthenticationState is not null)
+        {
+            var state = await AuthenticationState;
+            if (state.User.Identity?.IsAuthenticated == true)
+            {
+                _userId = state.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            }
+        }
+
+        await LoadAsync();
+
+        // Subscribing while prerendering would leak: that component instance is thrown away.
+        if (RendererInfo.IsInteractive)
+        {
+            _subscription = Updates.Subscribe(EventId, OnSeatsChangedAsync);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var target = _pendingFocus;
+        _pendingFocus = FocusTarget.None;
+        if (target == FocusTarget.Hold && _hold is not null)
+        {
+            await _holdHeading.FocusAsync();
+        }
+        else if (target == FocusTarget.Selection && _hold is null && _event?.IsOnSale == true)
+        {
+            await _selectionHeading.FocusAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Services.RunAsync<EventCatalogService, Result<EventDetailDto>>(c => c.GetAsync(EventId));
+        if (result.IsFailure)
+        {
+            _alert = result.Error!.Message;
+            return;
+        }
+
+        _event = result.Value;
+        _statuses = _event.Seats.ToDictionary(s => s.Id, s => s.Status);
+        _selected.RemoveWhere(id => !_statuses.TryGetValue(id, out var status) || status != SeatStatus.Available);
+
+        var userId = _userId;
+        _hold = userId is null
+            ? null
+            : await Services.RunAsync<ReservationService, HoldDto?>(r => r.GetActiveForEventAsync(userId, EventId));
+    }
+
+    private Task OnSeatsChangedAsync(SeatsChangedNotification notification) => InvokeAsync(async () =>
+    {
+        foreach (var change in notification.Seats)
+        {
+            _statuses[change.SeatId] = change.Status;
+        }
+
+        // Changes caused by this component's own in-flight action are reconciled by that action.
+        if (!_busy)
+        {
+            var lost = new List<string>();
+            foreach (var change in notification.Seats)
+            {
+                if (change.Status != SeatStatus.Available && _selected.Remove(change.SeatId))
+                {
+                    lost.Add(change.Label);
+                }
+            }
+
+            if (lost.Count > 0)
+            {
+                _alert = lost.Count == 1
+                    ? $"Seat {lost[0]} was just taken by someone else and has been removed from your selection."
+                    : $"Seats {string.Join(", ", lost)} were just taken by someone else and have been removed from your selection.";
+            }
+
+            // Our own hold's seats were freed elsewhere (expired by the server, or released in another tab).
+            if (_hold is not null
+                && notification.Seats.Any(c => c.Status == SeatStatus.Available && _hold.Seats.Any(s => s.Id == c.SeatId)))
+            {
+                await LoadAsync();
+                if (_hold is null)
+                {
+                    _alert = "Your hold has ended and the seats were released.";
+                    _pendingFocus = FocusTarget.Selection;
+                }
+            }
+        }
+
+        StateHasChanged();
+    });
+
+    private void ToggleSeat(SeatDto seat)
+    {
+        if (_hold is not null || _event?.IsOnSale != true)
+        {
+            return;
+        }
+
+        _alert = null;
+        if (_selected.Remove(seat.Id))
+        {
+            return;
+        }
+
+        if (_selected.Count >= Policy.MaxSeatsPerHold)
+        {
+            _alert = $"You can select up to {Policy.MaxSeatsPerHold} seats at a time.";
+            return;
+        }
+
+        _selected.Add(seat.Id);
+    }
+
+    private void ClearSelection()
+    {
+        if (_selected.Count == 0)
+        {
+            return;
+        }
+
+        _selected.Clear();
+        _alert = null;
+        _status = "Selection cleared.";
+    }
+
+    private async Task HoldSelectedAsync()
+    {
+        if (_userId is null || _busy)
+        {
+            return;
+        }
+
+        if (_selected.Count == 0)
+        {
+            _alert = "Select at least one seat first.";
+            return;
+        }
+
+        var userId = _userId;
+        var seatIds = _selected.ToList();
+        await RunActionAsync(async () => await HandleHoldResultAsync(
+            await Services.RunAsync<ReservationService, Result<HoldDto>>(r => r.HoldSeatsAsync(userId, EventId, seatIds))));
+    }
+
+    private async Task BestAvailableAsync()
+    {
+        if (_userId is null || _busy)
+        {
+            return;
+        }
+
+        var userId = _userId;
+        var quantity = _bestQuantity;
+        var tier = string.IsNullOrEmpty(_bestTier) ? null : _bestTier;
+        await RunActionAsync(async () => await HandleHoldResultAsync(
+            await Services.RunAsync<ReservationService, Result<HoldDto>>(r => r.HoldBestAvailableAsync(userId, EventId, quantity, tier))));
+    }
+
+    private async Task HandleHoldResultAsync(Result<HoldDto> result)
+    {
+        if (result.IsSuccess)
+        {
+            _hold = result.Value;
+            _selected.Clear();
+            foreach (var seat in _hold.Seats)
+            {
+                _statuses[seat.Id] = SeatStatus.Held;
+            }
+
+            _status = $"{_hold.Seats.Count} {(_hold.Seats.Count == 1 ? "seat" : "seats")} held: {string.Join(", ", _hold.Seats.Select(s => s.Label))}.";
+            _pendingFocus = FocusTarget.Hold;
+            return;
+        }
+
+        _alert = result.Error!.Message;
+        if (result.Error.Type == ErrorType.Conflict)
+        {
+            await LoadAsync(); // show the latest availability; unavailable seats drop out of the selection
+        }
+    }
+
+    private async Task ExtendAsync()
+    {
+        if (_hold is null || _userId is null || _busy)
+        {
+            return;
+        }
+
+        if (_hold.ExtensionsRemaining == 0)
+        {
+            _alert = "This hold cannot be extended any further. Please complete your purchase.";
+            return;
+        }
+
+        var userId = _userId;
+        var holdId = _hold.Id;
+        await RunActionAsync(async () =>
+        {
+            var result = await Services.RunAsync<ReservationService, Result<HoldDto>>(r => r.ExtendAsync(userId, holdId));
+            if (result.IsSuccess)
+            {
+                _hold = result.Value;
+                _status = $"Hold extended. You have {(int)Policy.Duration.TotalMinutes} minutes to complete your purchase.";
+                return;
+            }
+
+            await HandleHoldEndedErrorAsync(result.Error!);
+        });
+    }
+
+    private async Task ReleaseAsync()
+    {
+        if (_hold is null || _userId is null || _busy)
+        {
+            return;
+        }
+
+        var userId = _userId;
+        var holdId = _hold.Id;
+        await RunActionAsync(async () =>
+        {
+            var result = await Services.RunAsync<ReservationService, Result>(r => r.ReleaseAsync(userId, holdId));
+            if (result.IsFailure)
+            {
+                _alert = result.Error!.Message;
+                return;
+            }
+
+            await LoadAsync();
+            _status = "Your seats were released.";
+            _pendingFocus = FocusTarget.Selection;
+        });
+    }
+
+    private async Task CheckoutAsync()
+    {
+        if (_hold is null || _userId is null || _busy)
+        {
+            return;
+        }
+
+        var userId = _userId;
+        var holdId = _hold.Id;
+
+        // Derived from the hold, so a double click or retry replays the same checkout instead of failing.
+        var idempotencyKey = $"ui-{holdId:N}";
+        await RunActionAsync(async () =>
+        {
+            var result = await Services.RunAsync<CheckoutService, Result<CheckoutResult>>(
+                c => c.CheckoutAsync(userId, holdId, idempotencyKey));
+            if (result.IsSuccess)
+            {
+                Navigation.NavigateTo($"orders/{result.Value.Order.Id}?confirmed=true", forceLoad: true);
+                return;
+            }
+
+            await HandleHoldEndedErrorAsync(result.Error!);
+        });
+    }
+
+    private async Task HandleHoldExpiredAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        await LoadAsync();
+        if (_hold is null)
+        {
+            _alert = "Your hold has expired and the seats were released. Please choose seats again.";
+            _pendingFocus = FocusTarget.Selection;
+        }
+    }
+
+    private async Task HandleHoldEndedErrorAsync(Error error)
+    {
+        _alert = error.Message;
+        if (error.Type is ErrorType.Gone or ErrorType.Conflict or ErrorType.NotFound)
+        {
+            await LoadAsync();
+            if (_hold is null)
+            {
+                _pendingFocus = FocusTarget.Selection;
+            }
+        }
+    }
+
+    private async Task RunActionAsync(Func<Task> action)
+    {
+        _busy = true;
+        _alert = null;
+        _status = string.Empty;
+        try
+        {
+            await action();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => _subscription?.Dispose();
+}

@@ -1,0 +1,25 @@
+@inject NavigationManager Navigation
+
+<a href="@Href" class="@(IsActive ? "active" : null)" aria-current="@(IsActive ? "page" : null)">@ChildContent</a>
+
+@code {
+    /// <summary>Base-relative link target, e.g. "orders". Empty string is the home page.</summary>
+    [Parameter, EditorRequired] public string Href { get; set; } = string.Empty;
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Also highlight for sub-paths (e.g. "orders/123").</summary>
+    [Parameter] public bool MatchPrefix { get; set; }
+
+    private bool IsActive
+    {
+        get
+        {
+            var current = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+            var target = Href.Trim('/');
+            return MatchPrefix && target.Length > 0
+                ? current == target || current.StartsWith(target + "/", StringComparison.OrdinalIgnoreCase)
+                : string.Equals(current, target, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+}

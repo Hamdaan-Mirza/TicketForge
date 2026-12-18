@@ -1,0 +1,302 @@
+@page "/admin/events/new"
+@attribute [Authorize(Roles = TicketForge.Infrastructure.Identity.Roles.Admin)]
+@using System.ComponentModel.DataAnnotations
+@using TicketForge.Application.Events
+@inject EventCatalogService Catalog
+@inject DisplayTime Time
+@inject NavigationManager Navigation
+
+<PageTitle>Create event · TicketForge</PageTitle>
+
+<div class="narrow narrow--wide">
+    <h1 tabindex="-1">Create an event</h1>
+    <p>Seats are generated automatically: rows are lettered from the stage (row A) backwards, and price tiers are applied front to back.</p>
+
+    <EditForm EditContext="_editContext" method="post" OnSubmit="SubmitAsync" FormName="create-event" novalidate>
+        <DataAnnotationsValidator />
+        <ErrorSummary AdditionalErrors="_errors" />
+
+        <fieldset>
+            <legend>Event details</legend>
+
+            <div class="field">
+                <label for="name">Event name</label>
+                <InputText id="name" @bind-Value="Input.Name" aria-describedby="name-error" aria-required="true" />
+                <div id="name-error" class="field-error"><ValidationMessage For="() => Input.Name" /></div>
+            </div>
+
+            <div class="field">
+                <label for="venue">Venue</label>
+                <InputText id="venue" @bind-Value="Input.Venue" aria-describedby="venue-error" aria-required="true" />
+                <div id="venue-error" class="field-error"><ValidationMessage For="() => Input.Venue" /></div>
+            </div>
+
+            <div class="field">
+                <label for="description">Description <span class="optional">(optional)</span></label>
+                <InputTextArea id="description" rows="4" @bind-Value="Input.Description" aria-describedby="description-error" />
+                <div id="description-error" class="field-error"><ValidationMessage For="() => Input.Description" /></div>
+            </div>
+
+            <div class="field">
+                <label for="starts-at">Starts at (@Time.Label)</label>
+                <InputDate id="starts-at" Type="InputDateType.DateTimeLocal" @bind-Value="Input.StartsAtLocal"
+                           aria-describedby="starts-at-error" aria-required="true" />
+                <div id="starts-at-error" class="field-error"><ValidationMessage For="() => Input.StartsAtLocal" /></div>
+            </div>
+
+            <div class="field-row">
+                <div class="field">
+                    <label for="currency">Currency</label>
+                    <p id="currency-hint" class="hint">Three-letter code, e.g. ZAR</p>
+                    <InputText id="currency" maxlength="3" autocomplete="off" @bind-Value="Input.Currency"
+                               aria-describedby="currency-hint currency-error" aria-required="true" />
+                    <div id="currency-error" class="field-error"><ValidationMessage For="() => Input.Currency" /></div>
+                </div>
+
+                <div class="field">
+                    <label for="seats-per-row">Seats per row</label>
+                    <p id="seats-per-row-hint" class="hint">1 to @Event.MaxSeatsPerRow</p>
+                    <InputNumber id="seats-per-row" min="1" max="@Event.MaxSeatsPerRow" @bind-Value="Input.SeatsPerRow"
+                                 aria-describedby="seats-per-row-hint seats-per-row-error" aria-required="true" />
+                    <div id="seats-per-row-error" class="field-error"><ValidationMessage For="() => Input.SeatsPerRow" /></div>
+                </div>
+            </div>
+        </fieldset>
+
+        @for (var i = 1; i <= CreateEventInput.TierCount; i++)
+        {
+            var n = i;
+            <fieldset>
+                <legend>Price tier @n @(n == 1 ? "(front rows)" : "(optional)")</legend>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="@($"tier{n}-name")">Tier name</label>
+                        <input id="@($"tier{n}-name")" name="@($"Input.Tier{n}Name")" value="@Input.TierName(n)"
+                               aria-describedby="@($"tier{n}-name-error")" aria-invalid="@Invalid($"Tier{n}Name")" />
+                        <div id="@($"tier{n}-name-error")" class="field-error">@FieldMessages($"Tier{n}Name")</div>
+                    </div>
+                    <div class="field">
+                        <label for="@($"tier{n}-rows")">Number of rows</label>
+                        <input id="@($"tier{n}-rows")" name="@($"Input.Tier{n}Rows")" type="number" min="1" max="@Event.MaxRows"
+                               value="@Input.TierRows(n)?.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-describedby="@($"tier{n}-rows-error")" aria-invalid="@Invalid($"Tier{n}Rows")" />
+                        <div id="@($"tier{n}-rows-error")" class="field-error">@FieldMessages($"Tier{n}Rows")</div>
+                    </div>
+                    <div class="field">
+                        <label for="@($"tier{n}-price")">Price per seat</label>
+                        <input id="@($"tier{n}-price")" name="@($"Input.Tier{n}Price")" type="number" min="0.01" step="0.01"
+                               inputmode="decimal" value="@Input.TierPrice(n)?.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-describedby="@($"tier{n}-price-error")"
+                               aria-invalid="@Invalid($"Tier{n}Price")" />
+                        <div id="@($"tier{n}-price-error")" class="field-error">@FieldMessages($"Tier{n}Price")</div>
+                    </div>
+                </div>
+            </fieldset>
+        }
+
+        <button type="submit" class="button">Create event</button>
+    </EditForm>
+</div>
+
+@code {
+    private readonly List<string> _errors = [];
+    private EditContext _editContext = default!;
+    private ValidationMessageStore _messages = default!;
+
+    [SupplyParameterFromForm] private CreateEventInput Input { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new CreateEventInput();
+        _editContext = new EditContext(Input);
+        _messages = new ValidationMessageStore(_editContext);
+    }
+
+    private async Task SubmitAsync()
+    {
+        _messages.Clear();
+        _errors.Clear();
+        if (!_editContext.Validate())
+        {
+            return;
+        }
+
+        if (!Time.TryToUtc(Input.StartsAtLocal!.Value, out var startsAtUtc))
+        {
+            AddError(nameof(CreateEventInput.StartsAtLocal), "That time does not exist in this time zone (clocks change). Choose another time.");
+            return;
+        }
+
+        var command = new CreateEventCommand(
+            Input.Name,
+            Input.Description,
+            Input.Venue,
+            new DateTimeOffset(startsAtUtc),
+            Input.Currency,
+            Input.SeatsPerRow ?? 0,
+            Input.Tiers().ToList());
+
+        var result = await Catalog.CreateAsync(command);
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo($"events/{result.Value}", forceLoad: true);
+            return;
+        }
+
+        var error = result.Error!;
+        if (error.FieldErrors is null)
+        {
+            _errors.Add(error.Message);
+            return;
+        }
+
+        foreach (var (key, messages) in error.FieldErrors)
+        {
+            foreach (var message in messages)
+            {
+                var field = MapServerField(key);
+                if (field is null)
+                {
+                    _errors.Add(message);
+                }
+                else
+                {
+                    AddError(field, message);
+                }
+            }
+        }
+
+        _editContext.NotifyValidationStateChanged();
+    }
+
+    private void AddError(string field, string message) => _messages.Add(_editContext.Field(field), message);
+
+    /// <summary>Maps application field keys (e.g. "Tiers[1].Price") onto this form's fields.</summary>
+    private string? MapServerField(string key)
+    {
+        if (key == "StartsAtUtc")
+        {
+            return nameof(CreateEventInput.StartsAtLocal);
+        }
+
+        if (key is nameof(CreateEventInput.Name) or nameof(CreateEventInput.Venue) or nameof(CreateEventInput.Description)
+            or nameof(CreateEventInput.Currency) or nameof(CreateEventInput.SeatsPerRow))
+        {
+            return key;
+        }
+
+        // Tiers[i].Name / .RowCount / .Price → TierNName / TierNRows / TierNPrice (tiers are compacted, so map by position).
+        var match = System.Text.RegularExpressions.Regex.Match(key, @"^Tiers\[(\d+)\]\.(Name|RowCount|Price)$");
+        if (match.Success)
+        {
+            var index = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var tierNumber = Input.FilledTierNumbers().ElementAtOrDefault(index);
+            if (tierNumber > 0)
+            {
+                var suffix = match.Groups[2].Value switch { "RowCount" => "Rows", var other => other };
+                return $"Tier{tierNumber}{suffix}";
+            }
+        }
+
+        return null;
+    }
+
+    private MarkupString FieldMessages(string field)
+    {
+        var messages = _editContext.GetValidationMessages(_editContext.Field(field)).ToList();
+        if (messages.Count == 0)
+        {
+            return default;
+        }
+
+        var html = string.Concat(messages.Select(m => $"<div class=\"validation-message\">{System.Net.WebUtility.HtmlEncode(m)}</div>"));
+        return new MarkupString(html);
+    }
+
+    private string? Invalid(string field) =>
+        _editContext.GetValidationMessages(_editContext.Field(field)).Any() ? "true" : null;
+
+    public sealed class CreateEventInput : IValidatableObject
+    {
+        public const int TierCount = 3;
+
+        [Required(ErrorMessage = "Enter the event name.")]
+        [StringLength(Event.NameMaxLength, MinimumLength = Event.NameMinLength, ErrorMessage = "Event name must be between 3 and 120 characters.")]
+        public string Name { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter the venue.")]
+        [StringLength(Event.VenueMaxLength, MinimumLength = Event.VenueMinLength, ErrorMessage = "Venue must be between 2 and 120 characters.")]
+        public string Venue { get; set; } = string.Empty;
+
+        [StringLength(Event.DescriptionMaxLength, ErrorMessage = "Description must be 2000 characters or fewer.")]
+        public string? Description { get; set; }
+
+        [Required(ErrorMessage = "Enter the date and time the event starts.")]
+        public DateTime? StartsAtLocal { get; set; }
+
+        [Required(ErrorMessage = "Enter a currency code.")]
+        [RegularExpression("^[A-Za-z]{3}$", ErrorMessage = "Currency must be a three-letter code such as ZAR.")]
+        public string Currency { get; set; } = "ZAR";
+
+        [Required(ErrorMessage = "Enter the number of seats per row.")]
+        [Range(1, Event.MaxSeatsPerRow, ErrorMessage = "Seats per row must be between 1 and 40.")]
+        public int? SeatsPerRow { get; set; } = 12;
+
+        public string? Tier1Name { get; set; } = "Standard";
+        public int? Tier1Rows { get; set; } = 8;
+        public decimal? Tier1Price { get; set; }
+        public string? Tier2Name { get; set; }
+        public int? Tier2Rows { get; set; }
+        public decimal? Tier2Price { get; set; }
+        public string? Tier3Name { get; set; }
+        public int? Tier3Rows { get; set; }
+        public decimal? Tier3Price { get; set; }
+
+        public string? TierName(int n) => n switch { 1 => Tier1Name, 2 => Tier2Name, 3 => Tier3Name, _ => null };
+
+        public int? TierRows(int n) => n switch { 1 => Tier1Rows, 2 => Tier2Rows, 3 => Tier3Rows, _ => null };
+
+        public decimal? TierPrice(int n) => n switch { 1 => Tier1Price, 2 => Tier2Price, 3 => Tier3Price, _ => null };
+
+        public bool IsTierFilled(int n) =>
+            !string.IsNullOrWhiteSpace(TierName(n)) || TierRows(n) is not null || TierPrice(n) is not null;
+
+        public IEnumerable<int> FilledTierNumbers() => Enumerable.Range(1, TierCount).Where(n => n == 1 || IsTierFilled(n));
+
+        public IEnumerable<PriceTierInput> Tiers() =>
+            FilledTierNumbers().Select(n => new PriceTierInput(TierName(n)?.Trim() ?? string.Empty, TierRows(n) ?? 0, TierPrice(n) ?? 0));
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            var totalRows = 0;
+            foreach (var n in FilledTierNumbers())
+            {
+                if (string.IsNullOrWhiteSpace(TierName(n)))
+                {
+                    yield return new ValidationResult($"Enter a name for price tier {n}.", [$"Tier{n}Name"]);
+                }
+
+                if (TierRows(n) is not { } rows || rows < 1)
+                {
+                    yield return new ValidationResult($"Enter at least 1 row for price tier {n}.", [$"Tier{n}Rows"]);
+                }
+                else
+                {
+                    totalRows += rows;
+                }
+
+                if (TierPrice(n) is not { } price || price <= 0)
+                {
+                    yield return new ValidationResult($"Enter a price greater than zero for price tier {n}.", [$"Tier{n}Price"]);
+                }
+                else if (decimal.Round(price, 2) != price)
+                {
+                    yield return new ValidationResult($"The price for tier {n} can have at most two decimal places.", [$"Tier{n}Price"]);
+                }
+            }
+
+            if (totalRows > Event.MaxRows)
+            {
+                yield return new ValidationResult($"The tiers add up to {totalRows} rows; the maximum is {Event.MaxRows}.", [$"Tier1Rows"]);
+            }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TicketForge.Domain\TicketForge.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

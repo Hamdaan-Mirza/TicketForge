@@ -1,0 +1,24 @@
+# Keep the build context small and free of local state.
+**/bin/
+**/obj/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/node_modules/
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+.dotnet/
+.dotnet-home/
+.nuget/
+.npm-cache/
+tests/
+TestResults/
+*.md
+!README.md
+Dockerfile
+docker-compose.yml
+.dockerignore
+.env

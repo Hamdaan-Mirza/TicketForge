@@ -1,0 +1,102 @@
+@page "/account/register"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using TicketForge.Infrastructure.Identity
+@inject UserManager<AppUser> UserManager
+@inject SignInManager<AppUser> SignInManager
+@inject NavigationManager Navigation
+
+<PageTitle>Create an account · TicketForge</PageTitle>
+
+<div class="narrow">
+    <h1 tabindex="-1">Create an account</h1>
+
+    <EditForm Model="Input" method="post" OnValidSubmit="RegisterAsync" FormName="register" novalidate>
+        <DataAnnotationsValidator />
+        <ErrorSummary AdditionalErrors="_errors" />
+
+        <div class="field">
+            <label for="display-name">Your name</label>
+            <InputText id="display-name" autocomplete="name" @bind-Value="Input.DisplayName"
+                       aria-describedby="display-name-error" aria-required="true" />
+            <div id="display-name-error" class="field-error"><ValidationMessage For="() => Input.DisplayName" /></div>
+        </div>
+
+        <div class="field">
+            <label for="email">Email address</label>
+            <InputText id="email" type="email" autocomplete="email" spellcheck="false" @bind-Value="Input.Email"
+                       aria-describedby="email-error" aria-required="true" />
+            <div id="email-error" class="field-error"><ValidationMessage For="() => Input.Email" /></div>
+        </div>
+
+        <div class="field">
+            <label for="password">Password</label>
+            <p id="password-hint" class="hint">At least 8 characters, including an uppercase letter, a lowercase letter and a number.</p>
+            <InputText id="password" type="password" autocomplete="new-password" @bind-Value="Input.Password"
+                       aria-describedby="password-hint password-error" aria-required="true" />
+            <div id="password-error" class="field-error"><ValidationMessage For="() => Input.Password" /></div>
+        </div>
+
+        <div class="field">
+            <label for="confirm-password">Confirm password</label>
+            <InputText id="confirm-password" type="password" autocomplete="new-password" @bind-Value="Input.ConfirmPassword"
+                       aria-describedby="confirm-password-error" aria-required="true" />
+            <div id="confirm-password-error" class="field-error"><ValidationMessage For="() => Input.ConfirmPassword" /></div>
+        </div>
+
+        <button type="submit" class="button">Create account</button>
+    </EditForm>
+
+    <p>Already have an account? <a href="account/login">Sign in</a>.</p>
+</div>
+
+@code {
+    private readonly List<string> _errors = [];
+
+    [SupplyParameterFromForm] private RegisterInput Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized() => Input ??= new RegisterInput();
+
+    private async Task RegisterAsync()
+    {
+        var email = Input.Email.Trim();
+        var user = new AppUser { UserName = email, Email = email, DisplayName = Input.DisplayName.Trim() };
+        var result = await UserManager.CreateAsync(user, Input.Password);
+        if (!result.Succeeded)
+        {
+            foreach (var error in result.Errors)
+            {
+                _errors.Add(error.Code is "DuplicateUserName" or "DuplicateEmail"
+                    ? "An account with this email address already exists. Sign in instead."
+                    : error.Description);
+            }
+
+            return;
+        }
+
+        await SignInManager.SignInAsync(user, isPersistent: false);
+        Navigation.NavigateTo(SafeReturnUrl.Normalise(ReturnUrl), forceLoad: true);
+    }
+
+    private sealed class RegisterInput
+    {
+        [Required(ErrorMessage = "Enter your name.")]
+        [StringLength(AppUser.DisplayNameMaxLength, ErrorMessage = "Your name must be 80 characters or fewer.")]
+        public string DisplayName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter your email address.")]
+        [EmailAddress(ErrorMessage = "Enter an email address in the correct format, like name@example.com.")]
+        [StringLength(256, ErrorMessage = "Email address must be 256 characters or fewer.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter a password.")]
+        [StringLength(100, MinimumLength = 8, ErrorMessage = "Password must be between 8 and 100 characters.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Confirm your password.")]
+        [Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

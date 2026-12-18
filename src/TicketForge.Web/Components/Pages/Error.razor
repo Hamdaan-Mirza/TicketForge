@@ -1,0 +1,23 @@
+@page "/error"
+@using System.Diagnostics
+
+<PageTitle>Something went wrong · TicketForge</PageTitle>
+
+<h1 tabindex="-1">Something went wrong</h1>
+<p>Sorry, an unexpected error occurred while processing your request. Please try again.</p>
+
+@if (!string.IsNullOrEmpty(_requestId))
+{
+    <p>If the problem continues, contact support and quote this reference: <code>@_requestId</code></p>
+}
+
+<p><a href="">Go to upcoming events</a></p>
+
+@code {
+    private string? _requestId;
+
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    protected override void OnInitialized() =>
+        _requestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

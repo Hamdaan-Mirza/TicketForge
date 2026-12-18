@@ -1,0 +1,32 @@
+<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+
+<dialog id="components-reconnect-modal" aria-labelledby="components-reconnect-title" data-nosnippet>
+    <div class="components-reconnect-container">
+        <h2 id="components-reconnect-title" class="visually-hidden">Connection to the server</h2>
+        <div class="components-rejoining-animation" aria-hidden="true">
+            <div></div>
+            <div></div>
+        </div>
+        <p class="components-reconnect-first-attempt-visible" role="status">
+            Reconnecting to the server…
+        </p>
+        <p class="components-reconnect-repeated-attempt-visible" role="status">
+            Reconnection failed. Trying again in <span id="components-seconds-to-next-attempt"></span> seconds.
+        </p>
+        <p class="components-reconnect-failed-visible" role="alert">
+            Could not reconnect. Please retry or reload the page.
+        </p>
+        <button id="components-reconnect-button" type="button" class="components-reconnect-failed-visible">
+            Retry
+        </button>
+        <p class="components-pause-visible" role="status">
+            The session has been paused by the server.
+        </p>
+        <p class="components-resume-failed-visible" role="alert">
+            Could not resume the session. Please retry or reload the page.
+        </p>
+        <button id="components-resume-button" type="button" class="components-pause-visible components-resume-failed-visible">
+            Resume
+        </button>
+    </div>
+</dialog>

@@ -1,0 +1,101 @@
+@page "/orders/{OrderId:guid}"
+@attribute [Authorize]
+@using TicketForge.Application.Orders
+@inject OrderQueryService OrdersQuery
+@inject DisplayTime Time
+@inject NavigationManager Navigation
+
+@if (_order is not null)
+{
+    <PageTitle>@(Confirmed ? "Booking confirmed" : "Order details") · TicketForge</PageTitle>
+
+    @if (Confirmed)
+    {
+        @* The confirmation is the result of the user's purchase, so it takes focus on load. *@
+        <h1 tabindex="-1" autofocus>Booking confirmed</h1>
+        <div class="notice notice--success" role="status">
+            <p>Thank you! Your tickets for <strong>@_order.EventName</strong> are booked.</p>
+        </div>
+    }
+    else
+    {
+        <h1 tabindex="-1">Order details</h1>
+    }
+
+    <dl class="event-facts">
+        <div>
+            <dt>Event</dt>
+            <dd><a href="@($"events/{_order.EventId}")">@_order.EventName</a></dd>
+        </div>
+        <div>
+            <dt>When</dt>
+            <dd><time datetime="@DisplayTime.Iso(_order.EventStartsAtUtc)">@Time.Format(_order.EventStartsAtUtc)</time></dd>
+        </div>
+        <div>
+            <dt>Where</dt>
+            <dd>@_order.Venue</dd>
+        </div>
+        <div>
+            <dt>Order reference</dt>
+            <dd><code>@_order.Id</code></dd>
+        </div>
+    </dl>
+
+    <div class="table-wrapper" role="region" aria-labelledby="tickets-caption" tabindex="0">
+        <table class="table">
+            <caption id="tickets-caption">Tickets</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Seat</th>
+                    <th scope="col">Tier</th>
+                    <th scope="col">Ticket code</th>
+                    <th scope="col" class="num">Price</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var ticket in _order.Tickets)
+                {
+                    <tr>
+                        <th scope="row">@ticket.Seat</th>
+                        <td>@ticket.TierName</td>
+                        <td><code>@ticket.Code</code></td>
+                        <td class="num">@ticket.Price</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th scope="row" colspan="3">Total</th>
+                    <td class="num">@_order.Total</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <p><a href="orders">Back to my orders</a></p>
+}
+
+@code {
+    private OrderDto? _order;
+
+    [Parameter] public Guid OrderId { get; set; }
+
+    [SupplyParameterFromQuery] public bool Confirmed { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationState;
+        var userId = state.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await OrdersQuery.GetAsync(userId, OrderId);
+        if (result.IsSuccess)
+        {
+            _order = result.Value;
+        }
+        else
+        {
+            Navigation.NotFound();
+        }
+    }
+}

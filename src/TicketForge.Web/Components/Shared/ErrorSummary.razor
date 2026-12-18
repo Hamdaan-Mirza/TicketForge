@@ -1,0 +1,58 @@
+@*
+    Lists every problem with a submitted form. It takes focus when it appears (autofocus), so keyboard and
+    screen-reader users land on the errors instead of having to hunt for them (WCAG 3.3.1, 3.3.3).
+*@
+@implements IDisposable
+
+@if (Messages.Count > 0)
+{
+    <div class="error-summary" role="alert" tabindex="-1" autofocus aria-labelledby="error-summary-title">
+        <h2 id="error-summary-title">There is a problem</h2>
+        <ul>
+            @foreach (var message in Messages)
+            {
+                <li>@message</li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    private EditContext? _subscribedContext;
+
+    [CascadingParameter] private EditContext? CurrentEditContext { get; set; }
+
+    /// <summary>Errors that are not tied to one field, e.g. "Invalid email or password".</summary>
+    [Parameter] public IReadOnlyList<string> AdditionalErrors { get; set; } = [];
+
+    private List<string> Messages =>
+        AdditionalErrors
+            .Concat(CurrentEditContext?.GetValidationMessages() ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_subscribedContext, CurrentEditContext))
+        {
+            Unsubscribe();
+            _subscribedContext = CurrentEditContext;
+            if (_subscribedContext is not null)
+            {
+                _subscribedContext.OnValidationStateChanged += HandleValidationStateChanged;
+            }
+        }
+    }
+
+    private void HandleValidationStateChanged(object? sender, ValidationStateChangedEventArgs e) => StateHasChanged();
+
+    private void Unsubscribe()
+    {
+        if (_subscribedContext is not null)
+        {
+            _subscribedContext.OnValidationStateChanged -= HandleValidationStateChanged;
+        }
+    }
+
+    public void Dispose() => Unsubscribe();
+}

@@ -1,0 +1,150 @@
+@*
+    Shows the time left on a hold. The visible clock is NOT a live region (announcing every second would be
+    unbearable); instead a separate assertive region speaks warnings at fixed thresholds. Together with the
+    "Extend hold" button this satisfies WCAG 2.2.1 Timing Adjustable (warn, then let the user extend).
+*@
+@implements IAsyncDisposable
+@inject TimeProvider Clock
+
+<p class="countdown">
+    <span>Time remaining:</span>
+    <strong class="countdown__clock" role="timer" aria-live="off" aria-atomic="true">@Formatted</strong>
+</p>
+<div class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true">@_announcement</div>
+@if (_remaining <= WarningThreshold && _remaining > TimeSpan.Zero)
+{
+    <p class="notice notice--warning countdown__warning">
+        Your hold ends soon. Choose <strong>Extend hold</strong> if you need more time.
+    </p>
+}
+
+@code {
+    public static readonly TimeSpan WarningThreshold = TimeSpan.FromMinutes(2);
+
+    private static readonly TimeSpan[] AnnouncementThresholds =
+    [
+        TimeSpan.FromMinutes(2),
+        TimeSpan.FromMinutes(1),
+        TimeSpan.FromSeconds(30),
+    ];
+
+    private PeriodicTimer? _timer;
+    private CancellationTokenSource? _cts;
+    private TimeSpan _remaining;
+    private TimeSpan? _lastAnnounced;
+    private DateTime _trackedExpiry;
+    private bool _expiredRaised;
+    private string _announcement = string.Empty;
+
+    [Parameter, EditorRequired] public DateTime ExpiresAtUtc { get; set; }
+
+    /// <summary>Raised once when the clock reaches zero.</summary>
+    [Parameter] public EventCallback OnExpired { get; set; }
+
+    public string Announcement => _announcement;
+
+    private string Formatted => _remaining <= TimeSpan.Zero
+        ? "0:00"
+        : $"{(int)_remaining.TotalMinutes}:{_remaining.Seconds:00}";
+
+    protected override void OnParametersSet()
+    {
+        if (ExpiresAtUtc != _trackedExpiry)
+        {
+            // New hold or extended hold: start announcing afresh.
+            _trackedExpiry = ExpiresAtUtc;
+            _lastAnnounced = null;
+            _expiredRaised = false;
+            _announcement = string.Empty;
+        }
+
+        Recalculate(announce: false);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Only tick once interactive: during prerendering there is no circuit to push updates to.
+        if (firstRender && RendererInfo.IsInteractive)
+        {
+            _cts = new CancellationTokenSource();
+            _timer = new PeriodicTimer(TimeSpan.FromSeconds(1), Clock);
+            _ = TickAsync(_cts.Token);
+        }
+    }
+
+    private async Task TickAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await _timer!.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    Recalculate(announce: true);
+                    StateHasChanged();
+                    if (_remaining <= TimeSpan.Zero && !_expiredRaised)
+                    {
+                        _expiredRaised = true;
+                        await OnExpired.InvokeAsync();
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Component disposed.
+        }
+    }
+
+    private void Recalculate(bool announce)
+    {
+        _remaining = ExpiresAtUtc - Clock.GetUtcNow().UtcDateTime;
+        if (_remaining < TimeSpan.Zero)
+        {
+            _remaining = TimeSpan.Zero;
+        }
+
+        if (!announce)
+        {
+            return;
+        }
+
+        // Speak the smallest threshold we have crossed but not yet announced.
+        var crossed = AnnouncementThresholds
+            .Where(t => _remaining <= t && (_lastAnnounced is null || t < _lastAnnounced))
+            .DefaultIfEmpty(TimeSpan.MinValue)
+            .Min();
+
+        if (_remaining <= TimeSpan.Zero)
+        {
+            return; // the parent announces expiry
+        }
+
+        if (crossed != TimeSpan.MinValue)
+        {
+            _lastAnnounced = crossed;
+            // "Less than" stays accurate even if the page was opened after a threshold had already passed.
+            var amount = crossed >= TimeSpan.FromMinutes(1)
+                ? $"{(int)crossed.TotalMinutes} minute{((int)crossed.TotalMinutes == 1 ? "" : "s")}"
+                : $"{(int)crossed.TotalSeconds} seconds";
+            _announcement = $"Less than {amount} left on your hold. Use Extend hold if you need more time.";
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_cts is not null)
+        {
+            await _cts.CancelAsync();
+        }
+
+        // Disposing the timer completes any pending WaitForNextTickAsync, ending the loop.
+        _timer?.Dispose();
+        _cts?.Dispose();
+    }
+}

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TicketForge.Application/TicketForge.Application.csproj" />
+    <Project Path="src/TicketForge.Domain/TicketForge.Domain.csproj" />
+    <Project Path="src/TicketForge.Infrastructure/TicketForge.Infrastructure.csproj" />
+    <Project Path="src/TicketForge.Web/TicketForge.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TicketForge.Application.Tests/TicketForge.Application.Tests.csproj" />
+    <Project Path="tests/TicketForge.Domain.Tests/TicketForge.Domain.Tests.csproj" />
+    <Project Path="tests/TicketForge.Web.Tests/TicketForge.Web.Tests.csproj" />
+  </Folder>
+</Solution>

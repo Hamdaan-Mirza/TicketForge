@@ -1,0 +1,44 @@
+# Build output
+bin/
+obj/
+artifacts/
+TestResults/
+*.trx
+coverage*/
+
+# Local SDK / caches (installed inside the repo for this machine only)
+.dotnet/
+.dotnet-home/
+.nuget/
+.npm-cache/
+
+# IDE
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.user
+*.suo
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+data/
+
+# Node / Playwright (e2e accessibility tests)
+node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/.cache/
+tests/e2e/.browsers/
+
+# Misc
+.DS_Store
+*.log
+
+# Local tooling from the GitHub Copilot App Modernization extension (not part of the project)
+.github/modernize/
+
+# Docker
+.env
